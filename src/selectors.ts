@@ -54,8 +54,11 @@ function findTableElement(element: HTMLElement): HTMLElement | null {
   while (current && current !== document.body) {
     if (
       current.tagName === "TABLE" ||
+      current.tagName === "UL" || // Add UL support
       current.getAttribute("role") === "table" ||
-      current.classList.contains("table")
+      current.getAttribute("role") === "list" || // Add list role
+      current.classList.contains("table") ||
+      current.classList.contains("list") // Add list class
     ) {
       return current;
     }

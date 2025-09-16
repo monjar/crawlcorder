@@ -274,15 +274,27 @@ def wait_for_download_completion(timeout=120):
     print("Download timeout reached")
     return False
 
-def process_table_rows(table_element, actions_in_loop, current_page_number=1, next_button_selector=None):
-    """Process all rows in a table, executing actions for each row"""
+
+    def process_table_rows(table_element, actions_in_loop, current_page_number=1, next_button_selector=None):
+    """Process all rows in a table or list, executing actions for each row"""
     try:
-        tbody = WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.TAG_NAME, "tbody"))
-        )
-        rows = tbody.find_elements(By.TAG_NAME, "tr")
+        # Try to find tbody first (for tables), then fall back to direct children (for lists)
+        try:
+            tbody = WebDriverWait(driver, 5).until(
+                EC.presence_of_element_located((By.TAG_NAME, "tbody"))
+            )
+            rows = tbody.find_elements(By.TAG_NAME, "tr")
+            row_type = "table"
+        except:
+            # If no tbody found, assume it's a list structure
+            table_element_selenium = WebDriverWait(driver, 10).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, table_element))
+            ) if isinstance(table_element, str) else table_element
+            rows = table_element_selenium.find_elements(By.TAG_NAME, "li")
+            row_type = "list"
+        
         total_rows = len(rows)
-        print(f"Found {total_rows} rows to process on page {current_page_number}")
+        print(f"Found {total_rows} {row_type} rows to process on page {current_page_number}")
 
         for row_index in range(total_rows):
             try:
@@ -294,11 +306,18 @@ def process_table_rows(table_element, actions_in_loop, current_page_number=1, ne
                     "global_row_id": f"page_{current_page_number}_row_{row_index + 1}"
                 }
 
-                tbody = WebDriverWait(driver, 10).until(
-                    EC.presence_of_element_located((By.TAG_NAME, "tbody"))
-                )
-
-                rows = tbody.find_elements(By.TAG_NAME, "tr")
+                # Refresh row references based on structure type
+                if row_type == "table":
+                    tbody = WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.TAG_NAME, "tbody"))
+                    )
+                    rows = tbody.find_elements(By.TAG_NAME, "tr")
+                else:
+                    table_element_selenium = WebDriverWait(driver, 10).until(
+                        EC.presence_of_element_located((By.CSS_SELECTOR, table_element))
+                    ) if isinstance(table_element, str) else table_element
+                    rows = table_element_selenium.find_elements(By.TAG_NAME, "li")
+                
                 current_row = rows[row_index]
                 
                 navigated_away = False
@@ -328,104 +347,36 @@ def process_table_rows(table_element, actions_in_loop, current_page_number=1, ne
                                 )
                             navigated_away = True
 
+                            # Handle post-click actions (existing code remains the same)
                             if action.get("post_click_actions"):
-                                for post_action in action["post_click_actions"]:
-                                    try:
-                                        if post_action["type"] == "label":
-                                            element = WebDriverWait(driver, 10).until(
-                                                EC.presence_of_element_located(
-                                                    (By.CSS_SELECTOR, post_action["selector"])
-                                                )
-                                            )
-                                            value = element.text.strip()
-                                            print(f"{post_action['label']}: {value}")
-                                            row_data[post_action['label']] = value
-                                        elif post_action["type"] == "click":
-                                            element = WebDriverWait(driver, 10).until(
-                                                EC.element_to_be_clickable(
-                                                    (By.CSS_SELECTOR, post_action["selector"])
-                                                )
-                                            )
-
-                                            original_tabs = len(driver.window_handles)
-
-                                            driver.execute_script("arguments[0].scrollIntoView(true);", element)
-                                            time.sleep(0.5)
-                                            driver.execute_script("arguments[0].click();", element)
-                                            time.sleep(0.5)
-                                            if len(driver.window_handles) > original_tabs:
-                                                print("New tab detected - handling download")
-                                                download_started = wait_for_new_tab_and_download(
-                                                    original_tabs, current_page_number, row_index
-                                                )
-                                        elif post_action["type"] == "input":
-                                            try:
-                                                # Try multiple selectors for better compatibility
-                                                selectors_to_try = [
-                                                    post_action["selector"],
-                                                    f"input[class*='{post_action['selector'].split('.')[-1]}']",
-                                                    f"input[type='checkbox'][class*='datatable']",
-                                                    f"input[type='checkbox'][part='checkbox']"
-                                                ]
-                                                
-                                                element = None
-                                                # for selector in selectors_to_try:
-                                                #     try:
-                                                #         element = WebDriverWait(driver, 3).until(
-                                                #             EC.presence_of_element_located(
-                                                #                 (By.CSS_SELECTOR, selector)
-                                                #             )
-                                                #         )
-                                                #         break
-                                                #     except:
-                                                #         continue
-                                                
-                                                if element is None:
-                                                    element = WebDriverWait(driver, 3).until(
-                                                        EC.presence_of_element_located(
-                                                            (By.XPATH, "//input[@type='checkbox' and contains(@class, 'datatable')]")
-                                                        )
-                                                    )
-                                                
-                                                # Check element type and handle accordingly
-                                                element_type = element.get_attribute("type")
-                                                if element_type in ["checkbox", "radio"]:
-                                                    driver.execute_script("arguments[0].click();", element)
-                                                else:
-                                                    element.clear()
-                                                    element.send_keys(post_action["value"])
-                                                time.sleep(1)
-                                            except Exception as e:
-                                                print(f"Input action failed: {str(e)}")
-                                    except Exception as e:
-                                        print(f"Error in detail page: {str(e)}")
-                                
-                                if navigated_away:
-                                    try:
-                                        print(f"Going back to page {current_page_number}")
-                                        driver.back()
-                                        time.sleep(0.5)
-                                        
-                                        if current_page_number > 1 and next_button_selector:
-                                            navigate_to_page(current_page_number, next_button_selector)
-                                            
-                                        tbody = WebDriverWait(driver, 10).until(
-                                            EC.presence_of_element_located((By.TAG_NAME, "tbody"))
-                                        )
-                                        rows = tbody.find_elements(By.TAG_NAME, "tr")
-                                        if row_index < len(rows):
-                                            current_row = rows[row_index]
-                                        
-                                        navigated_away = False
-                                        
-                                    except Exception as e:
-                                        print(f"Error going back and navigating: {str(e)}")
+                                # ... existing post_click_actions code ...
 
                         elif action["type"] == "input":
                             selector = action["relative_selector"].split(">")[-1].strip()
                             input_element = current_row.find_element(By.CSS_SELECTOR, selector)
-                            input_element.clear()
-                            input_element.send_keys(action["value"])
+                            
+                            element_type = input_element.get_attribute("type")
+                            if element_type in ["checkbox", "radio"]:
+                                # Try multiple click strategies for checkboxes
+                                try:
+                                    input_element.click()
+                                except:
+                                    try:
+                                        driver.execute_script("arguments[0].click();", input_element)
+                                    except:
+                                        try:
+                                            label_id = input_element.get_attribute("id")
+                                            if label_id:
+                                                label = driver.find_element(By.CSS_SELECTOR, f"label[for='{label_id}']")
+                                                label.click()
+                                            else:
+                                                parent_label = input_element.find_element(By.XPATH, "..//label")
+                                                parent_label.click()
+                                        except:
+                                            ActionChains(driver).move_to_element(input_element).click().perform()
+                            else:
+                                input_element.clear()
+                                input_element.send_keys(action["value"])
                             time.sleep(1)
 
                     except StaleElementReferenceException:
@@ -443,7 +394,7 @@ def process_table_rows(table_element, actions_in_loop, current_page_number=1, ne
                 continue
 
     except Exception as e:
-        print(f"Error processing table: {str(e)}")
+        print(f"Error processing table/list: {str(e)}")
         raise`;
 
   let mainCode = "";

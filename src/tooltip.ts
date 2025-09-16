@@ -5,6 +5,8 @@
 
 let recorderTooltip: HTMLDivElement | null = null;
 let recorderTooltipOverlay: HTMLDivElement | null = null;
+let isCreatingStationaryTooltip: boolean = false; // Add this flag
+
 async function createRecorderTooltip(): Promise<void> {
   if (recorderTooltip || document.querySelector("#tooltip-overlay")) return;
   try {
@@ -29,9 +31,20 @@ async function createRecorderTooltip(): Promise<void> {
 }
 
 async function createStationaryTooltip(): Promise<void> {
-  // Remove existing stationary tooltips
-  const existing = document.querySelectorAll("#stationary-tooltip");
-  existing.forEach((el) => el.remove());
+  // Prevent concurrent creation
+  if (isCreatingStationaryTooltip) {
+    return;
+  }
+
+  // Check if tooltip already exists
+  const existingTooltip = document.querySelector("#stationary-tooltip");
+  if (existingTooltip) {
+    return;
+  }
+
+  // Set flag to prevent concurrent creation
+  isCreatingStationaryTooltip = true;
+
   try {
     const response = await fetch(
       chrome.runtime.getURL("stationaryTooltip.html")
@@ -80,6 +93,9 @@ async function createStationaryTooltip(): Promise<void> {
     updateTableLoopButton();
   } catch (error) {
     console.error("Failed to create stationary tooltip:", error);
+  } finally {
+    // Always reset the flag when done
+    isCreatingStationaryTooltip = false;
   }
 }
 
@@ -101,6 +117,8 @@ function removeRecorderTooltip(): void {
 function removeStationaryTooltip(): void {
   const tip = document.querySelector("#stationary-tooltip");
   if (tip) tip.remove();
+  // Reset the creation flag when removing
+  isCreatingStationaryTooltip = false;
 }
 
 function updateTooltipPosition(e: MouseEvent): void {
